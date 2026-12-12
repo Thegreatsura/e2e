@@ -1628,9 +1628,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
   }
 
   /** Waits for the transition without exceeding the action's remaining budget. */
-  private async waitOutTransition(operation: EngineCall, budget: InputBudget): Promise<void> {
+  private async waitOutTransition(operation: EngineCall, budget: InputBudget, interval = this.transitionMs): Promise<void> {
     await raceAbort(async () => {
-      const remaining = this.transitionMs - (Date.now() - this.lastActionAt);
+      const remaining = interval - (Date.now() - this.lastActionAt);
       if (remaining <= 0) return;
       const available = budget.remainingMs();
       if (available > 0) await this.timed('wait.transition', sleep(Math.min(remaining, available), operation.signal));
@@ -1752,7 +1752,13 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
       if (action.kind !== 'swipe' && action.kind !== 'scrollTo') {
         throw notActionable(`the screen root takes swipe and scrollTo only, not ${action.kind}; act on a node`);
       }
-      if (deterministic) await this.waitOutTransition(operation, input);
+      if (deterministic) {
+        // The search just checked the viewport again. Keep the full budget for a new gesture or a tap.
+        const interval = action.kind === 'swipe' && action.continuation
+          ? Math.min(this.transitionMs, DEFAULT_TRANSITION_MS)
+          : this.transitionMs;
+        await this.waitOutTransition(operation, input, interval);
+      }
       const before = this.latestScreen;
       if (action.kind === 'scrollTo') {
         try {
